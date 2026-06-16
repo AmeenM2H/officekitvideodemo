@@ -49,7 +49,11 @@ if (!DATABASE_URL || DATABASE_URL.includes('YOUR_PASSWORD')) {
     const { default: pg } = await import('pg');
     const client = new pg.Client({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false } });
     await client.connect();
-    const migrations = ['001_initial_schema.sql', '002_fix_search_and_suggestions.sql'];
+    const migrations = [
+      '001_initial_schema.sql',
+      '002_fix_search_and_suggestions.sql',
+      '003_grants_and_permissions.sql',
+    ];
     const { readFileSync } = await import('fs');
     const { join } = await import('path');
     for (const file of migrations) {
@@ -87,7 +91,7 @@ if (!SERVICE_KEY || SERVICE_KEY.includes('your_')) {
 
   if (found) {
     await supabase.auth.admin.updateUserById(found.id, { password: ADMIN_PASSWORD });
-    await supabase.from('profiles').upsert({ id: found.id, email: ADMIN_EMAIL, role: 'admin' });
+    await supabase.from('profiles').upsert({ id: found.id, email: ADMIN_EMAIL, password: ADMIN_PASSWORD, role: 'admin' });
     console.log(`   ~ Admin exists, password reset: ${ADMIN_EMAIL}`);
   } else {
     const { data, error } = await supabase.auth.admin.createUser({
@@ -99,7 +103,7 @@ if (!SERVICE_KEY || SERVICE_KEY.includes('your_')) {
     if (error) {
       console.error('   ✗', error.message);
     } else {
-      await supabase.from('profiles').upsert({ id: data.user.id, email: ADMIN_EMAIL, role: 'admin' });
+      await supabase.from('profiles').upsert({ id: data.user.id, email: ADMIN_EMAIL, password: ADMIN_PASSWORD, role: 'admin' });
       console.log(`   ✓ Admin created: ${ADMIN_EMAIL}`);
       console.log(`   ✓ Password: ${ADMIN_PASSWORD}`);
     }

@@ -1,13 +1,16 @@
 import React, { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { UploadCloud, Plus, Trash2, Save, ArrowLeft, CheckCircle, Video, Image as ImageIcon } from 'lucide-react';
+import { UploadCloud, Plus, Trash2, Save, ArrowLeft, CheckCircle, Video } from 'lucide-react';
 import { useVideos } from '../../context/VideosContext';
-import { uploadToCloudinary } from '../../utils/cloudinary';
+import { thumbnailFromVideoUrl, uploadToCloudinary } from '../../utils/cloudinary';
 
-const DEFAULT_THUMBNAIL =
-  'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80&w=800';
+interface UploadVideoProps {
+  embedded?: boolean;
+  onDone?: () => void;
+  onCancel?: () => void;
+}
 
-export function UploadVideo() {
+export function UploadVideo({ embedded = false, onDone, onCancel }: UploadVideoProps) {
   const navigate = useNavigate();
   const { addVideo } = useVideos();
   const [title, setTitle] = useState('');
@@ -20,21 +23,7 @@ export function UploadVideo() {
   const [uploadDone, setUploadDone] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const [thumbnailUrl, setThumbnailUrl] = useState(DEFAULT_THUMBNAIL);
   const [uploadedVideoUrl, setUploadedVideoUrl] = useState('');
-
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const url = await uploadToCloudinary(file, 'image');
-      setThumbnailUrl(url);
-    } catch (err) {
-      console.error('Image upload failed', err);
-      alert(err instanceof Error ? err.message : 'Image upload failed. Please try again.');
-    }
-  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -85,6 +74,7 @@ export function UploadVideo() {
     setSaving(true);
     try {
       const validQuestions = questions.filter((q) => q.trim() !== '');
+      const thumbnail = thumbnailFromVideoUrl(uploadedVideoUrl);
       await addVideo(
         {
           title,
@@ -93,7 +83,7 @@ export function UploadVideo() {
           category: 'General',
           subcategory: 'General',
           videoUrl: uploadedVideoUrl,
-          thumbnail: thumbnailUrl,
+          thumbnail,
           status: 'Published',
           tags: [],
           durationMin: 5,
@@ -104,7 +94,8 @@ export function UploadVideo() {
         validQuestions
       );
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      navigate('/admin/manage');
+      if (embedded && onDone) onDone();
+      else navigate('/admin/faqs');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to save video.');
     } finally {
@@ -112,26 +103,30 @@ export function UploadVideo() {
     }
   };
 
+  const goBack = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    if (embedded && onCancel) onCancel();
+    else navigate('/admin/faqs');
+  };
+
   return (
-    <div className="max-w-3xl mx-auto">
-      <div className="flex items-center gap-3 mb-8">
+    <div className={embedded ? '' : 'max-w-3xl mx-auto'}>
+      {!embedded && (
+      <div className="mb-6">
         <button
-          onClick={() => {
-            if (previewUrl) URL.revokeObjectURL(previewUrl);
-            navigate('/admin/manage');
-          }}
-          className="p-2 -ml-2 text-slate-400 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
-          title="Back to Manage Videos"
+          onClick={goBack}
+          className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900 transition-colors"
         >
-          <ArrowLeft className="w-6 h-6" />
+          <ArrowLeft className="w-4 h-4" />
+          Back to Manage FAQ&apos;s
         </button>
-        <h1 className="text-2xl font-bold text-slate-900">Upload New Video</h1>
       </div>
+      )}
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-6 mb-6">
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-2">
-            Video File <span className="text-slate-400 font-normal">(MP4, MOV, AVI, WebM, and more)</span>
+            Video File <span className="text-slate-400 font-normal">(MP4, MOV, WebM, and more)</span>
           </label>
           <input
             type="file"
@@ -149,7 +144,7 @@ export function UploadVideo() {
                 <UploadCloud className="w-8 h-8 text-slate-400 group-hover:text-brand-600 transition-colors" />
               </div>
               <span className="text-base font-semibold text-slate-800">Click to browse video file</span>
-              <span className="text-xs text-slate-400 mt-1">Supports all major video formats</span>
+              <span className="text-xs text-slate-400 mt-1">Thumbnail is auto-generated from the first frame</span>
             </div>
           ) : (
             <div className="rounded-xl border border-slate-200 overflow-hidden">
@@ -170,7 +165,7 @@ export function UploadVideo() {
                 {uploading && (
                   <div>
                     <div className="flex justify-between text-xs text-slate-500 mb-1">
-                      <span>Uploading to Cloudinary…</span>
+                      <span>Uploading…</span>
                       <span>{uploadProgress}%</span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
@@ -193,33 +188,6 @@ export function UploadVideo() {
               </div>
             </div>
           )}
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">
-            Thumbnail Image <span className="text-slate-400 font-normal">(Optional — JPG, PNG)</span>
-          </label>
-          <input
-            type="file"
-            ref={imageInputRef}
-            onChange={handleImageChange}
-            accept="image/*"
-            className="hidden"
-          />
-          <div className="flex items-center gap-4">
-            <div
-              className="w-32 h-20 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex-shrink-0 cursor-pointer"
-              onClick={() => imageInputRef.current?.click()}
-            >
-              <img src={thumbnailUrl} alt="Thumbnail preview" className="w-full h-full object-cover" />
-            </div>
-            <button
-              onClick={() => imageInputRef.current?.click()}
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors"
-            >
-              <ImageIcon className="w-4 h-4" /> Change Thumbnail
-            </button>
-          </div>
         </div>
 
         <div>
@@ -281,10 +249,7 @@ export function UploadVideo() {
 
       <div className="flex justify-end gap-3">
         <button
-          onClick={() => {
-            if (previewUrl) URL.revokeObjectURL(previewUrl);
-            navigate('/admin/manage');
-          }}
+          onClick={goBack}
           className="px-6 py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors"
         >
           Cancel

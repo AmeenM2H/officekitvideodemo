@@ -205,6 +205,12 @@ END;
 $$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
 
 GRANT EXECUTE ON FUNCTION public.search_videos(TEXT) TO anon, authenticated;
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT ON public.videos TO anon, authenticated;
-GRANT SELECT ON public.question_mappings TO anon, authenticated;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT ON public.videos TO anon, authenticated, service_role;
+GRANT SELECT ON public.question_mappings TO anon, authenticated, service_role;
+GRANT SELECT ON public.profiles TO authenticated, service_role;
+GRANT INSERT, UPDATE, DELETE ON public.videos TO authenticated, service_role;
+GRANT INSERT, UPDATE, DELETE ON public.question_mappings TO authenticated, service_role;
+GRANT INSERT, UPDATE ON public.profiles TO authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;

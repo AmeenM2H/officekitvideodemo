@@ -7,3 +7,9 @@
 @import 'tailwindcss/utilities';
 
 /* END TAILWIND IMPORTS — ALL OTHER CSS MUST GO BELOW THIS LINE */
+
+:root {
+  --brand-primary: #0c1886;
+  --brand-primary-hover: #0a1470;
+  --surface: #ffffff;
+}

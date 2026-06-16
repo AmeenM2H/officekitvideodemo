@@ -86,8 +86,13 @@ $$ LANGUAGE plpgsql STABLE SECURITY DEFINER;
 
 GRANT EXECUTE ON FUNCTION public.get_search_suggestions(TEXT, INT) TO anon, authenticated;
 
--- Allow anon to read published videos count (already covered by RLS)
--- Grant table access to anon role
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
-GRANT SELECT ON public.videos TO anon, authenticated;
-GRANT SELECT ON public.question_mappings TO anon, authenticated;
+-- Table privileges for API roles
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT SELECT ON public.videos TO anon, authenticated, service_role;
+GRANT SELECT ON public.question_mappings TO anon, authenticated, service_role;
+GRANT SELECT ON public.profiles TO authenticated, service_role;
+GRANT INSERT, UPDATE, DELETE ON public.videos TO authenticated, service_role;
+GRANT INSERT, UPDATE, DELETE ON public.question_mappings TO authenticated, service_role;
+GRANT INSERT, UPDATE ON public.profiles TO authenticated, service_role;
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;

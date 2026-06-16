@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { useAuth } from './AuthContext';
 import {
   AppVideo,
   QuestionMapping,
@@ -114,6 +115,7 @@ function clientSuggestions(
 }
 
 export function VideosProvider({ children }: { children: React.ReactNode }) {
+  const { sessionToken } = useAuth();
   const [videos, setVideos] = useState<AppVideo[]>([]);
   const [questionMappings, setQuestionMappings] = useState<QuestionMapping[]>([]);
   const [loading, setLoading] = useState(true);
@@ -128,9 +130,32 @@ export function VideosProvider({ children }: { children: React.ReactNode }) {
     setLoading(true);
     setError(null);
 
+    if (sessionToken) {
+      const [videosRes, questionsRes] = await Promise.all([
+        supabase.rpc('admin_get_videos', { p_token: sessionToken }),
+        supabase.rpc('admin_get_question_mappings', { p_token: sessionToken }),
+      ]);
+
+      if (videosRes.error) {
+        setError(videosRes.error.message);
+        setLoading(false);
+        return;
+      }
+      if (questionsRes.error) {
+        setError(questionsRes.error.message);
+        setLoading(false);
+        return;
+      }
+
+      setVideos((videosRes.data ?? []).map(dbVideoToAppVideo));
+      setQuestionMappings((questionsRes.data ?? []).map(dbQuestionToMapping));
+      setLoading(false);
+      return;
+    }
+
     const [videosRes, questionsRes] = await Promise.all([
       supabase.from('videos').select('*').order('upload_date', { ascending: false }),
-      supabase.from('question_mappings').select('*'),
+      supabase.from('question_mappings').select('*').order('created_at', { ascending: false }),
     ]);
 
     if (videosRes.error) {
@@ -147,45 +172,37 @@ export function VideosProvider({ children }: { children: React.ReactNode }) {
     setVideos((videosRes.data ?? []).map(dbVideoToAppVideo));
     setQuestionMappings((questionsRes.data ?? []).map(dbQuestionToMapping));
     setLoading(false);
-  }, []);
+  }, [sessionToken]);
 
   useEffect(() => {
     refreshVideos();
   }, [refreshVideos]);
 
+  const requireToken = () => {
+    if (!sessionToken) throw new Error('Admin session expired. Please sign in again.');
+    return sessionToken;
+  };
+
   const addVideo = async (videoData: Omit<AppVideo, 'id'>, questions: string[]) => {
-    const { data, error: insertError } = await supabase
-      .from('videos')
-      .insert({
-        title: videoData.title,
-        category: videoData.category,
-        subcategory: videoData.subcategory,
-        description: videoData.description,
-        detailed_description: videoData.detailedDescription,
-        video_url: videoData.videoUrl,
-        thumbnail: videoData.thumbnail,
-        status: videoData.status,
-        tags: videoData.tags,
-        duration_min: videoData.durationMin,
-        views: videoData.views,
-        helpful_count: videoData.helpfulCount,
-      })
-      .select()
-      .single();
+    const token = requireToken();
+    const validQuestions = questions.filter((q) => q.trim() !== '');
+
+    const { error: insertError } = await supabase.rpc('admin_insert_video', {
+      p_token: token,
+      p_title: videoData.title,
+      p_category: videoData.category,
+      p_subcategory: videoData.subcategory,
+      p_description: videoData.description,
+      p_detailed_description: videoData.detailedDescription,
+      p_video_url: videoData.videoUrl,
+      p_thumbnail: videoData.thumbnail,
+      p_status: videoData.status,
+      p_tags: videoData.tags,
+      p_duration_min: videoData.durationMin,
+      p_questions: validQuestions,
+    });
 
     if (insertError) throw new Error(insertError.message);
-
-    const validQuestions = questions.filter((q) => q.trim() !== '');
-    if (validQuestions.length > 0) {
-      const { error: qError } = await supabase.from('question_mappings').insert(
-        validQuestions.map((question) => ({
-          video_id: data.id,
-          question: question.trim(),
-        }))
-      );
-      if (qError) throw new Error(qError.message);
-    }
-
     await refreshVideos();
   };
 
@@ -194,45 +211,38 @@ export function VideosProvider({ children }: { children: React.ReactNode }) {
     videoData: Partial<AppVideo>,
     questions: string[]
   ) => {
-    const updates: Record<string, unknown> = { edit_date: new Date().toISOString() };
-    if (videoData.title !== undefined) updates.title = videoData.title;
-    if (videoData.category !== undefined) updates.category = videoData.category;
-    if (videoData.subcategory !== undefined) updates.subcategory = videoData.subcategory;
-    if (videoData.description !== undefined) updates.description = videoData.description;
-    if (videoData.detailedDescription !== undefined) {
-      updates.detailed_description = videoData.detailedDescription;
-    }
-    if (videoData.videoUrl !== undefined) updates.video_url = videoData.videoUrl;
-    if (videoData.thumbnail !== undefined) updates.thumbnail = videoData.thumbnail;
-    if (videoData.status !== undefined) updates.status = videoData.status;
-    if (videoData.tags !== undefined) updates.tags = videoData.tags;
-    if (videoData.durationMin !== undefined) updates.duration_min = videoData.durationMin;
-
-    const { error: updateError } = await supabase.from('videos').update(updates).eq('id', id);
-    if (updateError) throw new Error(updateError.message);
-
-    const { error: deleteError } = await supabase
-      .from('question_mappings')
-      .delete()
-      .eq('video_id', id);
-    if (deleteError) throw new Error(deleteError.message);
+    const token = requireToken();
+    const existing = videos.find((v) => v.id === id);
+    if (!existing) throw new Error('Video not found');
 
     const validQuestions = questions.filter((q) => q.trim() !== '');
-    if (validQuestions.length > 0) {
-      const { error: qError } = await supabase.from('question_mappings').insert(
-        validQuestions.map((question) => ({
-          video_id: id,
-          question: question.trim(),
-        }))
-      );
-      if (qError) throw new Error(qError.message);
-    }
 
+    const { error: updateError } = await supabase.rpc('admin_update_video', {
+      p_token: token,
+      p_video_id: id,
+      p_title: videoData.title ?? existing.title,
+      p_category: videoData.category ?? existing.category,
+      p_subcategory: videoData.subcategory ?? existing.subcategory,
+      p_description: videoData.description ?? existing.description,
+      p_detailed_description: videoData.detailedDescription ?? existing.detailedDescription,
+      p_video_url: videoData.videoUrl ?? existing.videoUrl,
+      p_thumbnail: videoData.thumbnail ?? existing.thumbnail,
+      p_status: videoData.status ?? existing.status,
+      p_tags: videoData.tags ?? existing.tags,
+      p_duration_min: videoData.durationMin ?? existing.durationMin,
+      p_questions: validQuestions,
+    });
+
+    if (updateError) throw new Error(updateError.message);
     await refreshVideos();
   };
 
   const deleteVideo = async (id: string) => {
-    const { error: deleteError } = await supabase.from('videos').delete().eq('id', id);
+    const token = requireToken();
+    const { error: deleteError } = await supabase.rpc('admin_delete_video', {
+      p_token: token,
+      p_video_id: id,
+    });
     if (deleteError) throw new Error(deleteError.message);
     await refreshVideos();
   };

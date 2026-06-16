@@ -53,7 +53,7 @@ const userId = data.user.id;
 
 const { error: profileError } = await supabase
   .from('profiles')
-  .upsert({ id: userId, email, role: 'admin' });
+  .upsert({ id: userId, email, password, role: 'admin' });
 
 if (profileError) {
   console.error('User created but profile update failed:', profileError.message);

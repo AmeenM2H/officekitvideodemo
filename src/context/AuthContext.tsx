@@ -1,88 +1,109 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import type { Session, User } from '@supabase/supabase-js';
 import { supabase, Profile, UserRole } from '../lib/supabase';
 
+const SESSION_KEY = 'officekit_admin_session';
+
+export interface AdminSession {
+  token: string;
+  profile: Profile;
+}
+
 interface AuthContextType {
-  session: Session | null;
-  user: User | null;
+  session: AdminSession | null;
   profile: Profile | null;
   role: UserRole | null;
   isAdmin: boolean;
   loading: boolean;
+  sessionToken: string | null;
   signIn: (email: string, password: string) => Promise<{ error: string | null; isAdmin: boolean }>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-async function fetchProfile(userId: string): Promise<Profile | null> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('id, email, role')
-    .eq('id', userId)
-    .single();
-
-  if (error) {
-    console.error('Failed to fetch profile:', error.message);
+function loadStoredSession(): AdminSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AdminSession;
+    if (!parsed?.token || !parsed?.profile?.id) return null;
+    return parsed;
+  } catch {
     return null;
   }
-  return data as Profile;
+}
+
+function saveSession(session: AdminSession | null) {
+  if (session) {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } else {
+    localStorage.removeItem(SESSION_KEY);
+  }
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [session, setSession] = useState<AdminSession | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session: s } }) => {
-      setSession(s);
-      if (s?.user) {
-        fetchProfile(s.user.id).then(setProfile);
-      }
-      setLoading(false);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, s) => {
-        setSession(s);
-        if (s?.user) {
-          const p = await fetchProfile(s.user.id);
-          setProfile(p);
-        } else {
-          setProfile(null);
-        }
-        setLoading(false);
-      }
-    );
-
-    return () => subscription.unsubscribe();
+    setSession(loadStoredSession());
+    setLoading(false);
   }, []);
 
   const signIn = async (email: string, password: string) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: error.message, isAdmin: false };
+    const { data, error } = await supabase.rpc('admin_login', {
+      p_email: email.trim(),
+      p_password: password,
+    });
 
-    const p = data.user ? await fetchProfile(data.user.id) : null;
-    if (p) setProfile(p);
+    if (error) {
+      return { error: error.message, isAdmin: false };
+    }
 
-    return { error: null, isAdmin: p?.role === 'admin' };
+    const result = data as {
+      ok: boolean;
+      error?: string;
+      token?: string;
+      profile?: Profile;
+    };
+
+    if (!result?.ok || !result.token || !result.profile) {
+      return { error: result?.error || 'Invalid email or password', isAdmin: false };
+    }
+
+    if (result.profile.role !== 'admin') {
+      return { error: 'This account does not have admin access.', isAdmin: false };
+    }
+
+    const newSession: AdminSession = {
+      token: result.token,
+      profile: result.profile,
+    };
+
+    setSession(newSession);
+    saveSession(newSession);
+    return { error: null, isAdmin: true };
   };
 
   const signOut = async () => {
-    await supabase.auth.signOut();
-    setProfile(null);
+    if (session?.token) {
+      await supabase.rpc('admin_logout', { p_token: session.token });
+    }
+    setSession(null);
+    saveSession(null);
   };
+
+  const profile = session?.profile ?? null;
 
   return (
     <AuthContext.Provider
       value={{
         session,
-        user: session?.user ?? null,
         profile,
         role: profile?.role ?? null,
         isAdmin: profile?.role === 'admin',
         loading,
+        sessionToken: session?.token ?? null,
         signIn,
         signOut,
       }}

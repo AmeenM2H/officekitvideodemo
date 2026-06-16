@@ -9,6 +9,7 @@
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "preview": "npx vite preview",
     "setup": "node scripts/setup-all.mjs",
+    "setup:remote": "node scripts/setup-remote.mjs",
     "migrate": "node scripts/run-migration.mjs"
   },
   "dependencies": {

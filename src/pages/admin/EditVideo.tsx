@@ -1,11 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { UploadCloud, Plus, Trash2, Save, ArrowLeft, CheckCircle, Video, Image as ImageIcon } from 'lucide-react';
+import { UploadCloud, Plus, Trash2, Save, ArrowLeft, CheckCircle, Video } from 'lucide-react';
 import { useVideos } from '../../context/VideosContext';
-import { uploadToCloudinary } from '../../utils/cloudinary';
-
-const DEFAULT_THUMBNAIL =
-  'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&q=80&w=800';
+import { getCloudinaryVideoUrl, thumbnailFromVideoUrl, uploadToCloudinary } from '../../utils/cloudinary';
 
 export function EditVideo() {
   const { id } = useParams<{ id: string }>();
@@ -24,21 +21,7 @@ export function EditVideo() {
   const [uploadDone, setUploadDone] = useState(false);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const [thumbnailUrl, setThumbnailUrl] = useState(DEFAULT_THUMBNAIL);
   const [uploadedVideoUrl, setUploadedVideoUrl] = useState('');
-
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const url = await uploadToCloudinary(file, 'image');
-      setThumbnailUrl(url);
-    } catch (err) {
-      console.error('Image upload failed', err);
-      alert(err instanceof Error ? err.message : 'Image upload failed. Please try again.');
-    }
-  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -72,7 +55,6 @@ export function EditVideo() {
       setTitle(video.title);
       setDescription(video.description);
       setExistingVideoUrl(video.videoUrl);
-      setThumbnailUrl(video.thumbnail || DEFAULT_THUMBNAIL);
       const existingQs = getQuestionsForVideo(video.id);
       setQuestions(existingQs.length > 0 ? existingQs : ['']);
     }
@@ -112,6 +94,7 @@ export function EditVideo() {
     setSaving(true);
     try {
       const validQuestions = questions.filter((q) => q.trim() !== '');
+      const thumbnail = thumbnailFromVideoUrl(finalVideoUrl) || video.thumbnail;
       await updateVideo(
         video.id,
         {
@@ -119,13 +102,12 @@ export function EditVideo() {
           description,
           detailedDescription: description,
           videoUrl: finalVideoUrl,
-          thumbnail: thumbnailUrl,
-          editDate: new Date().toLocaleString(),
+          thumbnail,
         },
         validQuestions
       );
       if (previewUrl) URL.revokeObjectURL(previewUrl);
-      navigate('/admin/manage');
+      navigate('/admin/faqs');
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to save changes.');
     } finally {
@@ -135,18 +117,17 @@ export function EditVideo() {
 
   return (
     <div className="max-w-3xl mx-auto">
-      <div className="flex items-center gap-3 mb-8">
+      <div className="mb-6">
         <button
           onClick={() => {
             if (previewUrl) URL.revokeObjectURL(previewUrl);
-            navigate('/admin/manage');
+            navigate('/admin/faqs');
           }}
-          className="p-2 -ml-2 text-slate-400 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
-          title="Back to Manage Videos"
+          className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-slate-900 transition-colors"
         >
-          <ArrowLeft className="w-6 h-6" />
+          <ArrowLeft className="w-4 h-4" />
+          Back to Manage FAQ&apos;s
         </button>
-        <h1 className="text-2xl font-bold text-slate-900">Edit Video</h1>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-6 mb-6">
@@ -163,21 +144,47 @@ export function EditVideo() {
             className="hidden"
           />
           {!selectedFile ? (
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-slate-300 rounded-xl p-10 flex flex-col items-center justify-center text-center hover:bg-slate-50 hover:border-brand-400 transition-all cursor-pointer group"
-            >
-              <div className="w-16 h-16 rounded-full bg-slate-100 group-hover:bg-brand-50 flex items-center justify-center mb-4 transition-colors">
-                <UploadCloud className="w-8 h-8 text-slate-400 group-hover:text-brand-600 transition-colors" />
+            existingVideoUrl ? (
+              <div className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="bg-black aspect-video">
+                  <video
+                    src={getCloudinaryVideoUrl(existingVideoUrl)}
+                    controls
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="p-4 bg-slate-50 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="p-2 bg-brand-50 rounded-lg flex-shrink-0">
+                      <Video className="w-5 h-5 text-brand-600" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-800">Current video</p>
+                      <p className="text-xs text-slate-400 truncate">
+                        {existingVideoUrl.split('/').pop()}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex-shrink-0 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors"
+                  >
+                    Replace file
+                  </button>
+                </div>
               </div>
-              <span className="text-base font-semibold text-slate-800">Click to replace video file</span>
-              <span className="text-xs text-slate-400 mt-1">Leave empty to keep the existing video</span>
-              {existingVideoUrl && (
-                <span className="text-xs text-slate-500 mt-2 truncate max-w-full px-4">
-                  Current: {existingVideoUrl.split('/').pop()}
-                </span>
-              )}
-            </div>
+            ) : (
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="border-2 border-dashed border-slate-300 rounded-xl p-10 flex flex-col items-center justify-center text-center hover:bg-slate-50 hover:border-brand-400 transition-all cursor-pointer group"
+              >
+                <div className="w-16 h-16 rounded-full bg-slate-100 group-hover:bg-brand-50 flex items-center justify-center mb-4 transition-colors">
+                  <UploadCloud className="w-8 h-8 text-slate-400 group-hover:text-brand-600 transition-colors" />
+                </div>
+                <span className="text-base font-semibold text-slate-800">Click to upload video file</span>
+                <span className="text-xs text-slate-400 mt-1">Thumbnail is auto-generated from the first frame</span>
+              </div>
+            )
           ) : (
             <div className="rounded-xl border border-slate-200 overflow-hidden">
               <div className="bg-black aspect-video">
@@ -220,33 +227,6 @@ export function EditVideo() {
               </div>
             </div>
           )}
-        </div>
-
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-2">
-            Thumbnail Image <span className="text-slate-400 font-normal">(Optional — JPG, PNG)</span>
-          </label>
-          <input
-            type="file"
-            ref={imageInputRef}
-            onChange={handleImageChange}
-            accept="image/*"
-            className="hidden"
-          />
-          <div className="flex items-center gap-4">
-            <div
-              className="w-32 h-20 rounded-lg overflow-hidden bg-slate-100 border border-slate-200 flex-shrink-0 cursor-pointer"
-              onClick={() => imageInputRef.current?.click()}
-            >
-              <img src={thumbnailUrl} alt="Thumbnail preview" className="w-full h-full object-cover" />
-            </div>
-            <button
-              onClick={() => imageInputRef.current?.click()}
-              className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors"
-            >
-              <ImageIcon className="w-4 h-4" /> Change Thumbnail
-            </button>
-          </div>
         </div>
 
         <div>
@@ -307,7 +287,7 @@ export function EditVideo() {
         <button
           onClick={() => {
             if (previewUrl) URL.revokeObjectURL(previewUrl);
-            navigate('/admin/manage');
+            navigate('/admin/faqs');
           }}
           className="px-6 py-2.5 bg-white border border-slate-300 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors"
         >

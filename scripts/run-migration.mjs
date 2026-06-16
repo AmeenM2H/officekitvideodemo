@@ -32,7 +32,12 @@ if (!DATABASE_URL) {
 const client = new pg.Client({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false } });
 await client.connect();
 
-const migrations = ['001_initial_schema.sql', '002_fix_search_and_suggestions.sql'];
+const migrations = [
+  '001_initial_schema.sql',
+  '002_fix_search_and_suggestions.sql',
+  '003_grants_and_permissions.sql',
+  '004_profile_password_auth.sql',
+];
 
 for (const file of migrations) {
   const sql = readFileSync(join(root, 'supabase/migrations', file), 'utf8');
